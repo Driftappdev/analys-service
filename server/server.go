@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"analytics/analytics"
@@ -61,6 +63,7 @@ func (s *Server) registerRoutes() {
 	// Health & metrics
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /metrics/ingestion", s.handleIngestionMetrics)
+	s.mux.HandleFunc("POST /internal/admin/control", s.handleAdminControl)
 }
 
 // ─────────────────────────────────────────────
@@ -177,6 +180,25 @@ func (s *Server) handleIngestionMetrics(w http.ResponseWriter, r *http.Request) 
 		"by_source":      m.BySource,
 		"by_type":        m.ByType,
 	})
+}
+
+func (s *Server) handleAdminControl(w http.ResponseWriter, r *http.Request) {
+	secret := strings.TrimSpace(os.Getenv("ADMIN_CONTROL_SHARED_SECRET"))
+	if secret != "" && r.Header.Get("X-Admin-Secret") != secret {
+		jsonErr(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var req map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonErr(w, "invalid_json", http.StatusBadRequest)
+		return
+	}
+	action, _ := req["action"].(string)
+	if strings.TrimSpace(action) == "" {
+		jsonErr(w, "action_required", http.StatusBadRequest)
+		return
+	}
+	jsonOK(w, map[string]any{"accepted": true, "service": "analys-service", "action": action})
 }
 
 // ─────────────────────────────────────────────
